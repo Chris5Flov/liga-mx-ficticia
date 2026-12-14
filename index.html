@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Archivo Histórico & Simulador — Liga MX Ficticia</title>
+</head>
+<body>
+
+  <!-- BARRA SUPERIOR DE NAVEGACIÓN Y RESPALDO SQL/JSON -->
+  <header>
+    <table width="100%" border="1" cellpadding="6" cellspacing="0">
+      <tr>
+        <td>
+          <strong>LIGA MX FICTICIA — ARCHIVO &amp; SIMULADOR</strong>
+        </td>
+        <td align="center">
+          <button type="button" onclick="mostrarVista('vista-muro')">1. Muro de Campeones</button>
+          <button type="button" onclick="mostrarVista('vista-simulador')">2. Simulador (Challenge Place)</button>
+          <button type="button" onclick="mostrarVista('vista-torneos')">3. Torneos y Ediciones</button>
+          <button type="button" onclick="mostrarVista('vista-clubes')">4. Clubes Liga MX</button>
+          <button type="button" onclick="mostrarVista('vista-sorteos')">5. Bombos, Grupos y Fase Liga (UCL)</button>
+        </td>
+        <td align="right">
+          <button type="button" onclick="descargarSchemaSQL()">Descargar schema.sql</button>
+          <button type="button" onclick="descargarSeedSQL()">Descargar seed.sql</button>
+          <button type="button" onclick="exportarJSON()">Respaldo .JSON</button>
+          <label>
+            <button type="button" onclick="document.getElementById('input-importar-json').click()">Cargar .JSON</button>
+            <input type="file" id="input-importar-json" accept=".json" style="display:none" onchange="importarJSON(event)">
+          </label>
+        </td>
+      </tr>
+    </table>
+  </header>
+
+  <hr>
+
+  <!-- ===================================================================== -->
+  <!-- VISTA 1: MURO DE CAMPEONES Y PALMARÉS (SOLO LIGA MX)                  -->
+  <!-- ===================================================================== -->
+  <section id="vista-muro" class="vista-principal">
+    <table width="100%" border="0" cellpadding="4">
+      <tr>
+        <td width="35%" valign="top">
+          <h2>Muro de Campeones</h2>
+          <label><strong>Competición:</strong>
+            <select id="muro-select-torneo" onchange="renderMuro()">
+              <!-- Se llena dinámicamente -->
+            </select>
+          </label>
+        </td>
+        <td width="40%" align="center" valign="top">
+          <strong>Modo de Visualización:</strong><br>
+          <button type="button" onclick="cambiarModoMuro('CRONOLOGICO')">Cronológico (10 por fila)</button>
+          <button type="button" onclick="cambiarModoMuro('MAS_GANADOR')">Por Más Ganador (10 por fila)</button>
+          <button type="button" onclick="cambiarModoMuro('TABLA')">Tabla de Palmarés</button>
+          <br><br>
+          <label>Orden Cronológico:
+            <select id="muro-orden-crono" onchange="renderMuro()">
+              <option value="ASC">Edición 1 → Actual</option>
+              <option value="DESC">Más reciente → Edición 1</option>
+            </select>
+          </label>
+          <label>Resaltar Club:
+            <select id="muro-filtro-club" onchange="renderMuro()">
+              <option value="">-- Todos los clubes --</option>
+            </select>
+          </label>
+        </td>
+        <td width="25%" align="right" valign="top" id="muro-info-trofeo">
+          <!-- Trofeo del torneo seleccionado -->
+        </td>
+      </tr>
+    </table>
+
+    <hr>
+
+    <!-- Contenedor principal del Muro (10 por fila) o Tabla de Palmarés -->
+    <div id="muro-contenedor"></div>
+
+    <!-- Modal / Panel de Detalle de Edición al dar clic en un escudo del Muro -->
+    <dialog id="dialog-detalle-edicion">
+      <div id="detalle-edicion-contenido"></div>
+      <br>
+      <div align="right">
+        <button type="button" onclick="document.getElementById('dialog-detalle-edicion').close()">Cerrar</button>
+      </div>
+    </dialog>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- VISTA 2: SIMULADOR DE PARTIDO (MODO FIFA -> CHALLENGE PLACE)          -->
+  <!-- ===================================================================== -->
+  <section id="vista-simulador" class="vista-principal" style="display:none">
+    <h2>Simulador de Partido (Modo FIFA → Challenge Place)</h2>
+
+    <table width="100%" border="1" cellpadding="6" cellspacing="0">
+      <tr>
+        <td>
+          <label><strong>Torneo del Partido:</strong>
+            <select id="sim-torneo" onchange="alCambiarTorneoSimulador()"></select>
+          </label>
+        </td>
+        <td>
+          <label><strong>Formato:</strong>
+            <select id="sim-formato" onchange="toggleIdaVuelta()">
+              <option value="LIGA">Liga / Fase Regular (Permite Empate)</option>
+              <option value="ELIMINACION">Eliminación Directa (Partido Único + TE/Penales)</option>
+              <option value="IDA_VUELTA">Eliminación Ida y Vuelta (Global + Penales)</option>
+            </select>
+          </label>
+        </td>
+        <td>
+          <label><input type="checkbox" id="sim-localia" checked> Ventaja de Localía</label><br>
+          <label><input type="checkbox" id="sim-mistica" checked> Factor Mística / Clásico</label><br>
+          <label><input type="checkbox" id="sim-sorpresa" checked> Factor Sorpresa (Copero)</label>
+        </td>
+        <td id="sim-box-ida" style="display:none">
+          <strong>Marcador de Ida:</strong><br>
+          Local actual en Ida: <input type="number" id="sim-ida-local" value="0" min="0" style="width:45px">
+          Visitante actual en Ida: <input type="number" id="sim-ida-visitante" value="0" min="0" style="width:45px">
+        </td>
+      </tr>
+    </table>
+
+    <br>
+
+    <!-- Pantalla Dividida: Local (Izq) | Marcador (Centro) | Visitante (Der) -->
+    <table width="100%" border="1" cellpadding="10" cellspacing="0">
+      <tr>
+        <!-- LOCAL (IZQUIERDA) -->
+        <td width="35%" align="center" valign="top">
+          <h3>LOCAL</h3>
+          <label>Filtrar División:
+            <select id="sim-filtro-local" onchange="llenarSelectoresSimulador()">
+              <option value="TODOS" selected>Todas las Divisiones</option>
+              <option value="1ª División">1ª División</option>
+              <option value="2ª División">2ª División</option>
+              <option value="3ª División">3ª División</option>
+            </select>
+          </label><br><br>
+          <select id="sim-club-local" onchange="actualizarTarjetaSimulador('local')"></select>
+          <div id="sim-preview-local"></div>
+        </td>
+
+        <!-- MARCADOR Y ACCIONES (CENTRO) -->
+        <td width="30%" align="center" valign="middle">
+          <button type="button" onclick="simularPartido()"><strong>⚽ SIMULAR PARTIDO</strong></button>
+          <br><br>
+          <div id="sim-resultado-box">
+            <h1>- : -</h1>
+            <p>Selecciona ambos clubes y presiona Simular</p>
+          </div>
+          <div id="sim-acciones-post" style="display:none">
+            <button type="button" onclick="copiarResultadoChallengePlace()">📋 Copiar para Challenge Place</button>
+            <br><br>
+            <button type="button" onclick="registrarResultadoEnRacha()">✅ Aplicar a Racha del Club</button>
+            <p id="sim-feedback-copiado"></p>
+          </div>
+        </td>
+
+        <!-- VISITANTE (DERECHA) -->
+        <td width="35%" align="center" valign="top">
+          <h3>VISITANTE</h3>
+          <label>Filtrar División:
+            <select id="sim-filtro-visitante" onchange="llenarSelectoresSimulador()">
+              <option value="TODOS" selected>Todas las Divisiones</option>
+              <option value="1ª División">1ª División</option>
+              <option value="2ª División">2ª División</option>
+              <option value="3ª División">3ª División</option>
+            </select>
+          </label><br><br>
+          <select id="sim-club-visitante" onchange="actualizarTarjetaSimulador('visitante')"></select>
+          <div id="sim-preview-visitante"></div>
+        </td>
+      </tr>
+    </table>
+
+    <br>
+    <details open>
+      <summary><strong>Últimos partidos simulados (Listos para pasar a Challenge Place)</strong></summary>
+      <div id="sim-historial-reciente"></div>
+    </details>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- VISTA 3: TORNEOS Y EDICIONES (CRUD + PODIO O FASE FINAL DINÁMICA)     -->
+  <!-- ===================================================================== -->
+  <section id="vista-torneos" class="vista-principal" style="display:none">
+    <table width="100%" border="0" cellpadding="6">
+      <tr>
+        <td width="32%" valign="top">
+          <h2>Competiciones Liga MX</h2>
+          <form onsubmit="guardarTorneo(event)">
+            <input type="hidden" id="torneo-id">
+            <table border="1" cellpadding="5" cellspacing="0" width="100%">
+              <tr><th colspan="2" align="left">Crear / Editar Torneo</th></tr>
+              <tr>
+                <td>Nombre:</td>
+                <td><input type="text" id="torneo-nombre" required placeholder="Ej. Liga MX - 1ª División"></td>
+              </tr>
+              <tr>
+                <td>Nivel / Jerarquía:</td>
+                <td><input type="number" id="torneo-nivel" value="1" min="1" max="10"></td>
+              </tr>
+              <tr>
+                <td>Trofeo (URL):</td>
+                <td><input type="text" id="torneo-trofeo-url" placeholder="https://... o sube archivo abajo"></td>
+              </tr>
+              <tr>
+                <td>Trofeo (Archivo):</td>
+                <td><input type="file" id="torneo-trofeo-file" accept="image/*"></td>
+              </tr>
+              <tr>
+                <td colspan="2" align="right">
+                  <button type="button" onclick="limpiarFormTorneo()">Limpiar</button>
+                  <button type="submit">Guardar Torneo</button>
+                </td>
+              </tr>
+            </table>
+          </form>
+
+          <br>
+          <div id="lista-torneos-crud"></div>
+        </td>
+
+        <td width="68%" valign="top">
+          <table width="100%">
+            <tr>
+              <td>
+                <h2>Ediciones de: <span id="ediciones-titulo-torneo">---</span></h2>
+                <label>Seleccionar Torneo:
+                  <select id="ediciones-select-torneo" onchange="renderListaEdiciones()"></select>
+                </label>
+              </td>
+              <td align="right">
+                <button type="button" onclick="abrirModalEdicion()"><strong>+ Nueva Edición</strong></button>
+              </td>
+            </tr>
+          </table>
+          <hr>
+          <div id="lista-ediciones-contenedor"></div>
+        </td>
+      </tr>
+    </table>
+
+    <!-- MODAL PARA CREAR / EDITAR EDICIÓN -->
+    <dialog id="dialog-form-edicion">
+      <form onsubmit="guardarEdicion(event)">
+        <input type="hidden" id="edicion-id">
+        <h3 id="modal-edicion-titulo">Registrar Edición</h3>
+
+        <table border="1" cellpadding="5" cellspacing="0" width="100%">
+          <tr>
+            <td>Número de Edición:</td>
+            <td><input type="number" id="edicion-numero" required min="1" value="1"></td>
+            <td>Temporada / Etiqueta:</td>
+            <td><input type="text" id="edicion-etiqueta" placeholder="Ej. Edición 1 o 2026-A"></td>
+          </tr>
+          <tr>
+            <td>Clubes Participantes:</td>
+            <td><input type="number" id="edicion-participantes" min="2" value="20"></td>
+            <td>Formato de Definición:</td>
+            <td>
+              <select id="edicion-formato" onchange="actualizarCamposFormatoEdicion()">
+                <option value="PODIO">Por Tabla / Podio Directo (1°, 2°, 3°)</option>
+                <option value="LIGUILLA">Con Fase Final / Liguilla</option>
+                <option value="MIXTO">Mixto (Liguilla + Podio de Tabla)</option>
+              </select>
+            </td>
+          </tr>
+        </table>
+
+        <br>
+        <fieldset id="fieldset-podio">
+          <legend><strong>Podio / Posiciones Finales</strong></legend>
+          <table width="100%" cellpadding="4">
+            <tr>
+              <td><strong>1° Campeón:</strong><br><select id="edicion-campeon" required></select></td>
+              <td><strong>2° Subcampeón:</strong><br><select id="edicion-subcampeon"></select></td>
+              <td><strong>3° Tercer Lugar:</strong><br><select id="edicion-tercero"></select></td>
+            </tr>
+          </table>
+        </fieldset>
+
+        <br>
+        <fieldset id="fieldset-fase-final" style="display:none">
+          <legend><strong>Constructor de Fase Final (Liguilla)</strong></legend>
+          <p><small>Agrega las rondas de esta edición (ej. Cuartos, Semifinal, Final). Si la última ronda tiene 1 solo partido (Final), su ganador se asignará automáticamente como Campeón.</small></p>
+          <button type="button" onclick="agregarRondaBuilder()">+ Agregar Ronda</button>
+          <div id="builder-rondas-contenedor"></div>
+        </fieldset>
+
+        <br>
+        <label>Notas de la edición (ascensos, descensos o sucesos clave):<br>
+          <textarea id="edicion-notas" rows="2" cols="70" placeholder="Ej. Puebla asciende a 1ª División..."></textarea>
+        </label>
+
+        <br><br>
+        <div align="right">
+          <button type="button" onclick="document.getElementById('dialog-form-edicion').close()">Cancelar</button>
+          <button type="submit"><strong>Guardar Edición y Recalcular Estrellas</strong></button>
+        </div>
+      </form>
+    </dialog>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- VISTA 4: CLUBES LIGA MX (TARJETAS MINIMALISTAS + EXPEDIENTE)          -->
+  <!-- ===================================================================== -->
+  <section id="vista-clubes" class="vista-principal" style="display:none">
+    <table width="100%" border="0" cellpadding="4">
+      <tr>
+        <td>
+          <h2>Clubes Liga MX</h2>
+          <label><strong>División:</strong>
+            <select id="clubes-filtro-division" onchange="renderGridClubes()">
+              <option value="TODAS" selected>Todas las Divisiones</option>
+              <option value="1ª División">1ª División</option>
+              <option value="2ª División">2ª División</option>
+              <option value="3ª División">3ª División</option>
+              <option value="Desaparecido">Desaparecido / Inactivo</option>
+            </select>
+          </label>
+          <label>Ordenar por:
+            <select id="clubes-orden" onchange="renderGridClubes()">
+              <option value="ALFABETO_ASC">Alfabético (A → Z)</option>
+              <option value="ALFABETO_DESC">Alfabético (Z → A)</option>
+              <option value="TITULOS">Más Títulos Globales</option>
+              <option value="ESTRELLAS">Calificación ★ (Mayor a menor)</option>
+              <option value="DIVISION">División Actual</option>
+            </select>
+          </label>
+          <input type="text" id="clubes-buscador" placeholder="Buscar club..." oninput="renderGridClubes()">
+        </td>
+        <td align="right">
+          <button type="button" onclick="abrirModalNuevoClub()"><strong>+ Registrar Club</strong></button>
+        </td>
+      </tr>
+    </table>
+
+    <hr>
+
+    <!-- Cuadrícula Minimalista: Únicamente Logo y Nombre abajo -->
+    <div id="clubes-grid-contenedor"></div>
+
+    <!-- MODAL PARA DAR DE ALTA / EDITAR CLUB -->
+    <dialog id="dialog-form-club">
+      <form onsubmit="guardarClub(event)">
+        <input type="hidden" id="club-form-id">
+        <h3 id="modal-club-titulo">Registrar Club</h3>
+        <table border="1" cellpadding="5" cellspacing="0" width="100%">
+          <tr>
+            <td>Nombre del Club:</td>
+            <td><input type="text" id="club-nombre" required placeholder="Ej. Club Puebla"></td>
+          </tr>
+          <tr>
+            <td>Siglas:</td>
+            <td><input type="text" id="club-siglas" maxlength="6" placeholder="PUE"></td>
+          </tr>
+          <tr>
+            <td>División Actual:</td>
+            <td>
+              <select id="club-division">
+                <option value="1ª División">1ª División</option>
+                <option value="2ª División">2ª División</option>
+                <option value="3ª División">3ª División</option>
+                <option value="Desaparecido">Desaparecido / Inactivo</option>
+              </select>
+            </td>
+          </tr>
+          <tr>
+            <td>Longevidad / Generación:</td>
+            <td>
+              <select id="club-generacion">
+                <option value="1">Gen. 1 — Fundador (Máximo peso histórico)</option>
+                <option value="2">Gen. 2 — Primera Expansión</option>
+                <option value="3">Gen. 3 — Segunda Expansión</option>
+                <option value="4">Gen. 4 — Ingreso Reciente</option>
+              </select>
+            </td>
+          </tr>
+          <tr>
+            <td>Nivel Base (0.0 a 5.0 ★):</td>
+            <td><input type="number" id="club-estrellas-base" step="0.5" min="0" max="5" value="2.5"></td>
+          </tr>
+          <tr>
+            <td>Ajuste Manual Override (opcional):</td>
+            <td><input type="number" id="club-estrellas-manual" step="0.5" min="0" max="5" placeholder="Vacío = automático"></td>
+          </tr>
+          <tr>
+            <td>Escudo (URL):</td>
+            <td><input type="text" id="club-escudo-url" placeholder="https://... o sube imagen abajo"></td>
+          </tr>
+          <tr>
+            <td>Escudo (Archivo local):</td>
+            <td><input type="file" id="club-escudo-file" accept="image/*"></td>
+          </tr>
+        </table>
+        <br>
+        <div align="right">
+          <button type="button" onclick="document.getElementById('dialog-form-club').close()">Cancelar</button>
+          <button type="submit"><strong>Guardar Club</strong></button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- EXPEDIENTE COMPLETO DEL CLUB -->
+    <dialog id="dialog-expediente-club">
+      <div id="expediente-club-contenido"></div>
+      <br>
+      <div align="right">
+        <button type="button" onclick="document.getElementById('dialog-expediente-club').close()">Cerrar Expediente</button>
+      </div>
+    </dialog>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- VISTA 5: SORTEADOR DE BOMBOS Y GENERADOR FASE LIGA (ESTILO UCL)       -->
+  <!-- ===================================================================== -->
+  <section id="vista-sorteos" class="vista-principal" style="display:none">
+    <h2>Sorteador de Bombos, Grupos y Fase Liga (Estilo UCL — Liga MX)</h2>
+
+    <table width="100%" border="0" cellpadding="6">
+      <tr>
+        <!-- COLUMNA IZQUIERDA: ARMADO DE BOMBOS CON ESCUDOS -->
+        <td width="45%" valign="top">
+          <fieldset>
+            <legend><strong>1. Configuración de Bombos (Clubes Liga MX)</strong></legend>
+            <table width="100%" cellpadding="4">
+              <tr>
+                <td>
+                  <label><strong>Modo de Formato:</strong>
+                    <select id="sorteo-modo-formato" onchange="cambiarModoSorteo()">
+                      <option value="FASE_LIGA_UCL" selected>Fase Liga Estilo UCL (Jornadas sin repetir rival)</option>
+                      <option value="GRUPOS_COPA">Fase de Grupos Tradicional (Copa MX / Dividir Liga)</option>
+                    </select>
+                  </label>
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <label><strong>Cargar División Automáticamente:</strong>
+                    <select id="sorteo-division-auto">
+                      <option value="3ª División">3ª División (Ideal: 14 clubes → 7 Bombos de 2 = 7 Jornadas)</option>
+                      <option value="2ª División">2ª División</option>
+                      <option value="1ª División">1ª División (Ideal: 20 clubes → 5 Bombos de 4 = 10 Jornadas)</option>
+                      <option value="TODAS">Todos los Clubes Activos</option>
+                    </select>
+                  </label>
+                  <button type="button" onclick="cargarDivisionEnBombos()">⚡ Cargar y Ordenar por Estrellas</button>
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <label>Cantidad de Bombos:
+                    <select id="bombos-cantidad" onchange="renderConstructorBombos()">
+                      <option value="2">2 Bombos</option>
+                      <option value="4">4 Bombos</option>
+                      <option value="5">5 Bombos (Para 20 clubes → 10 Jornadas)</option>
+                      <option value="7" selected>7 Bombos (Para 14 clubes → 7 Jornadas)</option>
+                      <option value="8">8 Bombos</option>
+                    </select>
+                  </label>
+                </td>
+              </tr>
+            </table>
+
+            <hr>
+            <!-- Agregar club individualmente viendo su logo en tiempo real -->
+            <strong>Agregar / Mover Club manualmente:</strong><br><br>
+            <table border="0" cellpadding="4">
+              <tr>
+                <td id="bombo-preview-select-logo" align="center" width="42"></td>
+                <td>
+                  <select id="bombos-select-club" onchange="actualizarPreviewSelectorBombo()"></select>
+                </td>
+                <td>
+                  al <select id="bombos-select-destino"></select>
+                </td>
+                <td>
+                  <button type="button" onclick="agregarClubABombo()">+ Agregar</button>
+                </td>
+              </tr>
+            </table>
+            <br>
+            <button type="button" onclick="autoOrdenarBombosPorEstrellas()">⭐ Reordenar Bombos por Estrellas</button>
+            <button type="button" onclick="limpiarBombos()">Vaciar Bombos</button>
+
+            <!-- Tabla visual de bombos con ESCUDO + NOMBRE -->
+            <div id="bombos-tablas-contenedor"></div>
+          </fieldset>
+        </td>
+
+        <!-- COLUMNA DERECHA: RESULTADO DEL SORTEO (JORNADAS UCL O GRUPOS) -->
+        <td width="55%" valign="top">
+          <!-- PANEL A: FASE LIGA ESTILO UCL -->
+          <fieldset id="panel-fase-liga-ucl">
+            <legend><strong>2. Generador de Calendario Fase Liga (Estilo UCL)</strong></legend>
+            <table width="100%" cellpadding="4">
+              <tr>
+                <td>
+                  <label><strong>Partidos contra CADA bombo:</strong>
+                    <select id="ucl-rivales-por-bombo">
+                      <option value="1" selected>1 rival por bombo (Ej. 7 bombos = 7 Jornadas)</option>
+                      <option value="2">2 rivales por bombo (Ej. 5 bombos = 10 Jornadas)</option>
+                    </select>
+                  </label>
+                </td>
+                <td align="right">
+                  <button type="button" onclick="generarCalendarioFaseLigaUCL()"><strong>🎲 SORTEAR JORNADAS UCL</strong></button>
+                </td>
+              </tr>
+            </table>
+            <p><small>Cada club enfrentará al número elegido de rivales de cada bombo (incluido su propio bombo), sin repetir rivales y equilibrando partidos de Local y Visita.</small></p>
+            <div id="ucl-resultado-calendario"></div>
+          </fieldset>
+
+          <!-- PANEL B: GRUPOS TRADICIONALES (COPA MX / DIVISIÓN EN GRUPOS) -->
+          <fieldset id="panel-grupos-copa" style="display:none">
+            <legend><strong>2. Sorteador de Grupos (Copa MX / Conferencias)</strong></legend>
+            <label>Regla de Cruce:
+              <select id="bombos-restriccion">
+                <option value="NINGUNA" selected>Sorteo Libre (Un club de cada bombo por grupo)</option>
+                <option value="DIVISION">Evitar misma División en el grupo (Copa MX)</option>
+              </select>
+            </label>
+            <button type="button" onclick="ejecutarSorteoGrupos()"><strong>🎲 SORTEAR GRUPOS</strong></button>
+            <button type="button" onclick="copiarGruposChallengePlace()">📋 Copiar Grupos para Challenge Place</button>
+            <div id="bombos-resultado-grupos"></div>
+          </fieldset>
+        </td>
+      </tr>
+    </table>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>
